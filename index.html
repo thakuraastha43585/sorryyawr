@@ -605,7 +605,7 @@ body::after{
   <p class="final-sub">In every version of this life, in every universe that exists — I would still choose you.</p>
   <div class="hr" style="width:100%;max-width:320px"></div>
   <p class="final-from">With everything I have, — <span id="finalFrom">me</span></p>
-  <button class="gbtn" id="forgiveBtn" onclick="goTo(6)">Share this letter 🌹</button>
+  <button class="gbtn" id="forgiveBtn" onclick="isView ? forgiveMe() : goTo(6)">Share this letter 🌹</button>
   <p id="finalMsg" style="margin-top:10px;font-size:13px;color:var(--rose2);opacity:0;transition:opacity .5s;display:none">Always yours. Always. 💗</p>
 </div>
 
@@ -696,10 +696,18 @@ body::after{
 const P = (()=>{
   const q = new URLSearchParams(location.search);
   const d = k => { const v = q.get(k); return v ? decodeURIComponent(v) : ''; };
-  return { name: d('name'), from: d('from'), msg: d('msg') };
+  return {
+    name: d('name'),
+    from: d('from'),
+    msg:  d('msg'),
+    view: q.get('view') === '1'   // true = recipient viewing the letter
+  };
 })();
 
-const isExp = !!P.name;
+// isView = recipient opened the shared link → go straight to letter
+// isExp  = any URL with a name param (creator preview OR recipient)
+const isView = P.view && !!P.name;
+const isExp  = !!P.name;
 
 /* ════════════════════════════════════════════
    §B  PRE-WRITTEN APOLOGY MESSAGES
@@ -742,19 +750,49 @@ const APOLOGY_CARDS = [
 /* ════════════════════════════════════════════
    §C  PAGE SYSTEM
 ════════════════════════════════════════════*/
-let cur = isExp ? 1 : 0;
+// isView = shared link recipient → start at pg1, no pg0/pg6
+// isExp without view = creator preview flow → start at pg0
+let cur = isView ? 1 : 0;
 const pages   = document.querySelectorAll('.pg');
 const dotsEl  = document.getElementById('pgDots');
 const allDots = document.querySelectorAll('.pdot');
 
-// Preview mode: creator is previewing before paying
 let isPreview = false;
 
 function initApp(){
   pages.forEach(p => p.classList.remove('active'));
   document.getElementById('pg'+cur).classList.add('active');
 
-  if(isExp){
+  if(isView){
+    // ── RECIPIENT: pure letter experience, no payment, no preview banner ──
+    dotsEl.style.display = 'flex';
+    updateDots();
+    document.getElementById('introName').textContent = P.name;
+    document.getElementById('finalFrom').textContent = P.from || 'me';
+    buildCards();
+    startCountdown();
+    startLoading();
+
+    // Auto-start music on first tap/click anywhere (browser requires gesture)
+    const autoMusic = ()=>{
+      if(!playing){ startMusic(); mBtn.textContent='🎶'; mBtn.classList.add('spin'); }
+      document.removeEventListener('click', autoMusic);
+      document.removeEventListener('touchstart', autoMusic);
+    };
+    document.addEventListener('click',    autoMusic, { once: true });
+    document.addEventListener('touchstart', autoMusic, { once: true });
+
+    // Hide pg6 dot — recipient never reaches payment page
+    allDots.forEach(d=>{ if(+d.dataset.p===6) d.style.display='none'; });
+
+    // Change final page button to "Forgive me?" for recipient
+    const fb = document.getElementById('forgiveBtn');
+    if(fb) fb.textContent = 'Forgive me? 🥀';
+
+  } else if(isExp){
+    // ── CREATOR PREVIEW MODE (has name params but no view=1) ──
+    // This shouldn't normally happen now since creator uses the form
+    // but handle gracefully
     dotsEl.style.display = 'flex';
     updateDots();
     document.getElementById('introName').textContent = P.name;
@@ -763,6 +801,7 @@ function initApp(){
     startCountdown();
     startLoading();
   }
+  // else: creator on pg0 — nothing to init
 }
 
 // Called when creator hits "Preview Your Letter"
@@ -808,6 +847,8 @@ function startPreview(){
 
 let transitioning = false;
 function goTo(n){
+  // Recipients cannot reach pg0 (form) or pg6 (payment)
+  if(isView && (n === 0 || n === 6)) return;
   if(transitioning) return;
   transitioning = true;
   const old = document.getElementById('pg'+cur);
@@ -820,7 +861,6 @@ function goTo(n){
     updateDots();
     transitioning = false;
     if(n===4) startMeter();
-    // When reaching payment page in preview, remove banner
     if(n===6){
       const b = document.getElementById('previewBanner');
       if(b) b.remove();
@@ -1182,7 +1222,7 @@ const CONFIG = {
 
   // ── RAZORPAY ─────────────────────────────────────────────
   // Paste your Key ID from Razorpay Dashboard → Settings → API Keys
-  RAZORPAY_KEY_ID:  'rzp_test_Sv2lO4VRPQRSIm',   // ← CHANGE THIS
+  RAZORPAY_KEY_ID:  'rzp_test_XXXXXXXXXXXXXXXX',   // ← CHANGE THIS
 
   // ── PRICING ──────────────────────────────────────────────
   // Base price in RUPEES (we convert to paise automatically)
@@ -1224,7 +1264,6 @@ let paymentDone    = false;
 let appliedDiscount = null;   // { type, value, label, code }
 
 // Compute final price in paise
-
 function getFinalPaise(){
   const base = CONFIG.BASE_PRICE_INR;
   if(!appliedDiscount) return base * 100;
@@ -1396,7 +1435,13 @@ function generateLink(){
   const from=document.getElementById('f_from').value.trim();
   const msg=document.getElementById('f_msg').value.trim();
   const base=location.origin+location.pathname;
-  const q=new URLSearchParams({name:encodeURIComponent(name),from:encodeURIComponent(from),msg:encodeURIComponent(msg)});
+  // view=1 tells the page this is a recipient link — skip form & payment
+  const q=new URLSearchParams({
+    view: '1',
+    name: encodeURIComponent(name),
+    from: encodeURIComponent(from),
+    msg:  encodeURIComponent(msg)
+  });
   genLink=`${base}?${q}`;
   document.getElementById('generatedUrl').textContent=genLink;
   resetCopyBtn();
